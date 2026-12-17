@@ -1,1 +1,1 @@
-{"articles": 38825, "train": 31060, "test": 7765, "features": 50000, "best": "Random Forest"}
+{"articles": 25152, "train": 20121, "test": 5031, "features": 50000, "best": "Logistic Regression"}

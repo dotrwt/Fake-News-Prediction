@@ -1,4 +1,4 @@
 Model,Accuracy,Precision,Recall,F1
-Random Forest,0.9888,0.9853,0.994,0.9897
-Logistic Regression,0.9885,0.986,0.9928,0.9894
-Naive Bayes,0.9549,0.9635,0.9524,0.9579
+Logistic Regression,0.7939,0.8123,0.7712,0.7912
+Random Forest,0.7917,0.8189,0.7559,0.7861
+Naive Bayes,0.7645,0.7604,0.781,0.7706

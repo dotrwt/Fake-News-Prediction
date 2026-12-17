@@ -4,6 +4,7 @@ import joblib
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+from pathlib import Path
 from sklearn.model_selection import train_test_split
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
@@ -11,8 +12,10 @@ from sklearn.naive_bayes import MultinomialNB
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix, classification_report
 
-FAKE_PATH = "data/Fake.csv"
-TRUE_PATH = "data/True.csv"
+FAKE_PATH = Path("data/Fake.csv")
+TRUE_PATH = Path("data/True.csv")
+WELFAKE_PATH = Path("data/welfake.parquet")
+LIAR_DIR = Path("data/liar")
 
 
 def clean_text(text):
@@ -23,7 +26,7 @@ def clean_text(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def load_data():
+def load_isot():
     fake = pd.read_csv(FAKE_PATH)
     true = pd.read_csv(TRUE_PATH)
     fake["label"] = 0
@@ -31,6 +34,50 @@ def load_data():
     df = pd.concat([fake, true], ignore_index=True)
     df["content"] = (df["title"].fillna("") + " " + df["text"].fillna("")).apply(clean_text)
     df = df[df["content"].str.len() > 0].drop_duplicates(subset="content")
+    return df[["content", "label"]]
+
+
+def load_welfake(exclude_contents):
+    wf = pd.read_parquet(WELFAKE_PATH)
+    # HuggingFace davanstrien/WELFake uses 1=fake, 0=real; align to 0=fake, 1=real
+    wf["label"] = 1 - wf["label"]
+    wf["content"] = (wf["title"].fillna("") + " " + wf["text"].fillna("")).apply(clean_text)
+    wf = wf[wf["content"].str.len() > 0].drop_duplicates(subset="content")
+    wf = wf[~wf["content"].isin(exclude_contents)]
+    return wf[["content", "label"]]
+
+
+def load_liar():
+    parts = [pd.read_csv(LIAR_DIR / f"{split}.tsv", sep="\t", header=None) for split in ("train", "valid", "test")]
+    liar = pd.concat(parts, ignore_index=True)
+    liar = liar[liar[1].isin(["true", "mostly-true", "false", "barely-true", "pants-fire"])].copy()
+    liar["label"] = liar[1].isin(["true", "mostly-true"]).astype(int)
+    liar["content"] = (liar[3].fillna("") + " " + liar[2].fillna("")).apply(clean_text)
+    liar = liar[liar["content"].str.len() > 0].drop_duplicates(subset="content")
+    return liar[["content", "label"]]
+
+
+def load_data():
+    isot = load_isot()
+    sources = [("ISOT", isot)]
+
+    if WELFAKE_PATH.exists() and (LIAR_DIR / "train.tsv").exists():
+        welfake = load_welfake(set(isot["content"]))
+        liar = load_liar()
+        # Balance across diverse sources (long wire/blog articles + multi-outlet news + PolitiFact claims)
+        df = pd.concat([
+            isot.sample(min(5000, len(isot)), random_state=42),
+            welfake.sample(min(10000, len(welfake)), random_state=42),
+            liar,
+        ], ignore_index=True)
+        sources = [("ISOT (sample)", min(5000, len(isot))),
+                   ("WELFake (non-ISOT sample)", min(10000, len(welfake))),
+                   ("LIAR (PolitiFact)", len(liar))]
+        print("Multi-source mix:", sources)
+    else:
+        df = isot
+
+    df = df.drop_duplicates(subset="content")
     return df.sample(frac=1, random_state=42).reset_index(drop=True)
 
 

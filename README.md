@@ -1,14 +1,14 @@
 # TruthLens — AI Fake News Detector
 
-TruthLens is an end-to-end machine learning web application that classifies news articles as **Real** or **Fake** and explains which words and writing patterns influenced the prediction.
+TruthLens is an end-to-end machine learning web application that classifies news articles and claims as **Real** or **Fake** and explains which words and writing patterns influenced the prediction.
 
 ## Features
 
-- **Real vs. Fake Classification:** Benchmarks three scikit-learn classifiers (**Random Forest**, **Logistic Regression**, and **Multinomial Naive Bayes**) on 50,000 TF-IDF unigram and bigram features and automatically serves the top F1 model (**Random Forest**, 98.88% accuracy).
+- **Multi-Source Classification (~79.4% Realistic Generalization):** Trained on **25,152** balanced, deduplicated articles and claims across **ISOT**, **WELFake** (McIntire, BuzzFeed Political, Reuters, Kaggle), and **LIAR** (PolitiFact claims), avoiding single-source overfitting.
 - **Interactive Analyzer UI:**
   - Paste a headline and article body (minimum 20 words) or try built-in **Formal style** and **Sensational style** samples.
   - Animated semicircular probability gauge, **Fake vs. Real** probability split bar, and confidence tier badge.
-  - Top real-leaning and fake-leaning word signals with relative weights (powered by the Logistic Regression linear explainer).
+  - Top real-leaning and fake-leaning word signals with relative weights.
   - Style diagnostics (word count, sentence count, exclamation marks, ALL-CAPS words) with sensational-style alerts.
   - Highlighted article text matching both unigrams and bigrams with hover weight tooltips.
   - Local **Recent checks** history, one-click clipboard paste/copy, and dark/light theme toggle.
@@ -16,15 +16,33 @@ TruthLens is an end-to-end machine learning web application that classifies news
 
 ---
 
+## Algorithms Used & Why
+
+1. **TF-IDF Vectorizer (`TfidfVectorizer`, 50,000 unigrams & bigrams)**
+   - **Why:** Raw word counts overvalue common filler words. TF-IDF weighs terms by how distinctive they are to an article relative to the full corpus (`ngram_range=(1, 2)`, `min_df=2`, `max_df=0.7`, English stopwords removed), capturing both key words (*"officials"*) and phrases (*"prime minister"*, *"breaking news"*).
+2. **Logistic Regression (`LogisticRegression(max_iter=1000)`) — *(Served Model, Best F1: 0.7912)***
+   - **Why:** Linear models excel on high-dimensional, sparse TF-IDF text matrices (50,000 features), train fast, generalize well without overfitting to noise, and naturally provide calibrated probabilities (`predict_proba`) plus signed feature weights (`coef_`) for word-level explainability.
+3. **Random Forest (`RandomForestClassifier(n_estimators=100)`)**
+   - **Why:** An ensemble of 100 decision trees captures non-linear combinations of keywords and serves as a strong tree-based comparison (`79.17%` accuracy, `0.7861` F1).
+4. **Multinomial Naive Bayes (`MultinomialNB`)**
+   - **Why:** Classic probabilistic baseline for text classification based on Bayes' theorem (`76.45%` accuracy, `0.7706` F1), ideal for benchmarking speed vs. accuracy against Logistic Regression and Random Forest.
+
+---
+
 ## Model Performance
 
-Evaluated on an 80/20 stratified split of **38,825** cleaned, deduplicated articles (`31,060` train / `7,765` test; `20,925` Real, `17,900` Fake) from the Kaggle Fake and Real News Dataset:
+Evaluated on an 80/20 stratified split of **25,152** multi-source items (`20,121` train / `5,031` test; `12,737` Real, `12,415` Fake):
 
 | Model | Accuracy | Precision | Recall | F1 |
 | :--- | :---: | :---: | :---: | :---: |
-| **Random Forest** *(served)* | **0.9888** | 0.9853 | **0.9940** | **0.9897** |
-| Logistic Regression | 0.9885 | **0.9860** | 0.9928 | 0.9894 |
-| Naive Bayes | 0.9549 | 0.9635 | 0.9524 | 0.9579 |
+| **Logistic Regression** *(served)* | **0.7939** | 0.8123 | **0.7712** | **0.7912** |
+| Random Forest | 0.7917 | **0.8189** | 0.7559 | 0.7861 |
+| Naive Bayes | 0.7645 | 0.7604 | 0.7810 | 0.7706 |
+
+### Dataset Variety Breakdown
+- **ISOT (`data/Fake.csv` & `data/True.csv`):** 5,000 sampled long-form wire & political blog articles.
+- **WELFake (`data/welfake.parquet`):** 10,000 non-overlapping multi-outlet news articles (McIntire, BuzzFeed Political, Reuters, Kaggle).
+- **LIAR (`data/liar/`):** 10,152 PolitiFact statements (`true`/`mostly-true` → Real; `false`/`barely-true`/`pants-fire` → Fake).
 
 ---
 
@@ -33,12 +51,13 @@ Evaluated on an 80/20 stratified split of **38,825** cleaned, deduplicated artic
 ```text
 Fake News Prediction/
 ├── data/
-│   ├── Fake.csv                  # Kaggle dataset (ignored by git)
-│   └── True.csv                  # Kaggle dataset (ignored by git)
+│   ├── Fake.csv, True.csv        # Kaggle ISOT dataset (ignored by git)
+│   ├── welfake.parquet           # WELFake multi-source dataset (ignored by git)
+│   └── liar/                     # UCSB LIAR PolitiFact dataset (ignored by git)
 ├── models/
-│   ├── model.pkl                 # Best trained classifier (Random Forest)
+│   ├── model.pkl                 # Best trained classifier (Logistic Regression)
 │   ├── vectorizer.pkl            # Fitted TF-IDF vectorizer (50,000 features)
-│   ├── explainer.pkl             # Logistic Regression weights for token explanations
+│   ├── explainer.pkl             # Linear feature weights for token explanations
 │   └── best_name.pkl             # Name of the selected best model
 ├── outputs/
 │   ├── model_comparison.csv      # Accuracy, Precision, Recall, F1 per model
@@ -50,7 +69,7 @@ Fake News Prediction/
 ├── templates/
 │   └── index.html                # Main web interface
 ├── server.py                     # Flask backend & REST API
-├── train.py                      # Preprocessing, training, evaluation & artifact export
+├── train.py                      # Multi-source preprocessing, training & export
 ├── app.py                        # Optional Streamlit interface
 ├── run.bat                       # Windows one-click launcher shortcut
 ├── run.sh                        # macOS/Linux launcher script
@@ -107,14 +126,12 @@ Fake News Prediction/
 
 ## Retraining the Models (Optional)
 
-The raw dataset CSVs are excluded from Git due to file size. To retrain from scratch:
-
-1. Download the **Fake and Real News Dataset** (`clmentbisaillon/fake-and-real-news-dataset`) from Kaggle.
-2. Place `Fake.csv` and `True.csv` inside `data/`.
-3. Run:
-   ```bash
-   python train.py
-   ```
+Raw datasets are excluded from Git due to file size.
+- With `data/Fake.csv` and `data/True.csv`, `train.py` runs on ISOT.
+- When `data/welfake.parquet` and `data/liar/` are also present, `train.py` automatically builds the 25,152-item balanced multi-source training mix:
+  ```bash
+  python train.py
+  ```
 
 ---
 
